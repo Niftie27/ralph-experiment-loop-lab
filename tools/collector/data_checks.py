@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from trade_time_tapes import (  # noqa: E402
+    add_minute,
     load_tape_trades,
     minute_bars,
     parse_raw_hour_from_path,
@@ -178,9 +179,115 @@ def indexed_raw_trades(data_dir, symbol):
     return by_hour
 
 
+def _num(value):
+    # Same value float() would give later; an unconvertible value is kept so that
+    # the bar step raises exactly where the dict-based path raised.
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def load_raw_trades_lean(data_dir, symbol, hour):
+    """Same selection as load_raw_trades, values as (T, p, q, m) tuples to save memory."""
+    start = int(datetime.strptime(hour, "%Y-%m-%dT%HZ").replace(tzinfo=timezone.utc).timestamp() * 1000)
+    end = start + 3_600_000
+    trades = {}
+    for raw_hour in (shift_hour(hour, -1), hour, shift_hour(hour, 1)):
+        path = raw_path(data_dir, symbol, raw_hour)
+        if not path:
+            if raw_hour == hour or raw_hour == shift_hour(hour, 1):
+                raise FileNotFoundError(f"missing raw file for {symbol} {raw_hour}")
+            continue
+        for line in read_lines(path):
+            if "@aggTrade" not in line:
+                continue
+            try:
+                data = json.loads(line).get("data", {})
+                trade_time = int(data["T"])
+                if start <= trade_time < end:
+                    trades[int(data["a"])] = (trade_time, _num(data["p"]), _num(data["q"]), bool(data["m"]))
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                continue
+    return trades
+
+
+def load_tape_trades_lean(path):
+    """Same parsing as trade_time_tapes.load_tape_trades, values as (T, p, q, m) tuples."""
+    trades = {}
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        for row in csv.reader(f, delimiter=";"):
+            if len(row) < 9 or row[0] == "Time":
+                continue
+            try:
+                sold, bought = float(row[2] or 0), float(row[4] or 0)
+                agg_id, trade_time = int(row[7]), int(row[8])
+            except ValueError:
+                continue
+            if sold:
+                trades[agg_id] = (trade_time, _num(row[1]), _num(row[2]), True)
+            elif bought:
+                trades[agg_id] = (trade_time, _num(row[5]), _num(row[4]), False)
+    return trades
+
+
+def minute_bars_lean(trades):
+    """Same order and arithmetic as trade_time_tapes.minute_bars on (T, p, q, m) tuples."""
+    out = {}
+    for agg_id in sorted(trades, key=lambda key: (int(trades[key][0]), key)):
+        t_ms, price, qty, sell = trades[agg_id]
+        add_minute(out, int(t_ms), float(price), float(qty), bool(sell))
+    return out
+
+
+def bars_match(raw, tape_bars):
+    for key in set(raw) | set(tape_bars):
+        r, t = raw.get(key), tape_bars.get(key)
+        if r is None or t is None:
+            return False
+        for field in ("open", "high", "low", "close", "volume", "delta"):
+            if not close(r[field], t[field]):
+                return False
+    return True
+
+
 def check_hour(data_dir, symbol, hour):
-    raw_trades = load_raw_trades(data_dir, symbol, hour)
-    return row_for_hour(data_dir, symbol, hour, raw_trades)
+    # Memory-lean path with the same row as row_for_hour(load_raw_trades(...)):
+    # raw and tape trades are never held at the same time.
+    raw_trades = load_raw_trades_lean(data_dir, symbol, hour)
+    ids = sorted(raw_trades)
+    first_id = ids[0] if ids else ""
+    last_id = ids[-1] if ids else ""
+    missing = 0 if not ids else (last_id - first_id + 1 - len(ids))
+    tape = tape_path(data_dir, symbol, hour)
+    try:
+        raw_bars = minute_bars_lean(raw_trades)
+    except Exception:
+        raw_bars = None
+    del raw_trades
+    try:
+        tape_trades = load_tape_trades_lean(tape)
+        if sorted(tape_trades) != ids:
+            verify = "FAIL"
+        elif raw_bars is None:
+            verify = "FAIL"
+        else:
+            tape_bars = minute_bars_lean(tape_trades)
+            del tape_trades
+            verify = "PASS" if bars_match(raw_bars, tape_bars) else "FAIL"
+    except Exception:
+        verify = "FAIL"
+    return {
+        "symbol": symbol,
+        "hour": hour,
+        "first_aggTrade_id": first_id,
+        "last_aggTrade_id": last_id,
+        "trade_count": len(ids),
+        "missing_id_count": missing,
+        "tape_sha256": content_sha256(tape),
+        "verify": verify,
+    }
 
 
 def row_for_hour(data_dir, symbol, hour, raw_trades):
