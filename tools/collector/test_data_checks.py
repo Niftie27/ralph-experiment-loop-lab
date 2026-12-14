@@ -313,5 +313,32 @@ class DataChecksTest(unittest.TestCase):
             self.assertEqual(rows[0]["hour"], "2026-10-10T00Z")
 
 
+class LeanCheckHourTest(unittest.TestCase):
+    def test_lean_check_hour_matches_dict_path(self):
+        base = int(datetime(2026, 10, 10, 0, tzinfo=timezone.utc).timestamp() * 1000)
+        good = [
+            {"a": 10 + i, "p": f"{100 + i * 0.1:.1f}", "q": f"{0.5 + i:.3f}", "T": base + i * 61000, "m": i % 2 == 0}
+            for i in range(30)
+        ]
+        cases = {
+            "pass": (good, good, []),
+            "gap": ([t for t in good if t["a"] != 15], [t for t in good if t["a"] != 15], []),
+            "tape_missing_trade": (good, good[:-1], []),
+            "tape_price_differs": (good, [dict(t, p="1.0") if t["a"] == 12 else t for t in good], []),
+            "raw_bad_price": (good + [{"a": 40, "p": "abc", "q": "1", "T": base + 5, "m": True}], good, []),
+            "duplicate_in_next_raw": (good, good, good[:3]),
+        }
+        for name, (raw, tape, dup_next) in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as root:
+                h0, h1 = "2026-10-10T00Z", "2026-10-10T01Z"
+                write_raw(os.path.join(root, f"raw_BTCUSDT_{h0}.jsonl.gz"), raw)
+                write_raw(os.path.join(root, f"raw_BTCUSDT_{h1}.jsonl.gz"), dup_next)
+                write_tape(os.path.join(root, f"tape_BTCUSDT_{h0}.csv"), tape)
+                expected = data_checks.row_for_hour(
+                    root, "BTCUSDT", h0, data_checks.load_raw_trades(root, "BTCUSDT", h0)
+                )
+                self.assertEqual(data_checks.check_hour(root, "BTCUSDT", h0), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
