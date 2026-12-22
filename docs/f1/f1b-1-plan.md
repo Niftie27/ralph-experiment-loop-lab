@@ -1,5 +1,7 @@
 # F1b-1 plan: protocol contract (walk-forward and statistics)
 
+**Amended on 2026-12-22: section m wins over sections c to j.**
+
 Plan only (no code, no contract). Written by Claude in chat on 2026-11-27 against main `e2d4688`. F1b-1 is the first F1b sub-phase (decision 93): the protocol contract as a document, before any F1b code (spec Rollout 3). Every claim is labelled **tested** (how, how many), **taken over** (from where) or **reasoning**. Paths are relative to `experiments/strategy-destruction-filter` unless they start with `docs/`. Inputs: `docs/factory-spec-f1.md` (Robust evaluation, Rollout 3, D3, D4), ledger I60, I75, I84, I85, I89, I90, decisions 17-23, 37, 57, 93, and the prior-art report `docs/f1/f1b-prior-art.md` (commit 944dd22, taken over; reviewed by Claude on 2026-11-26).
 
 ## a. Scope
@@ -131,3 +133,45 @@ Decision rows: P1-P10 as answered; the amendment of decision 57 (P10 a); the T a
 ## l. Tomas's choices (2026-11-27 20:16 UTC, question tool in chat)
 
 P1 (a), P2 (a), P3 (a), P4 (a), P5 (a), P6 (a), P7 (a), P8 (a), P9 (a), P10 (a): every recommendation, as written in section e. Provisional until the grill-me and the second opinion (section h); a change after them comes back to Tomas as a question.
+
+## m. Amendment 1 after the grill-me (2026-12-22)
+
+Source: `docs/f1/f1b-1-grill-me-2026-12-22.md` (commit 5d771d0, 48 cases, answered by the VPS agent) compared with Claude's own key written before the answers. 41 of 47 comparable answers agree; the 6 others (B3, C8, C9, C10, D7, D8) come from unclear plan text, not from arithmetic. Where this section conflicts with sections c to j, this section wins. Items m1 to m3 are choices; m4 to m21 close gaps. **Tomas approved m1, m2 and m3 one by one and m4 to m21 as a package (2026-12-22, about 13:19 UTC, question tool in chat ralph_106_plan).** Provisional until the second opinion; a change after it comes back to him as a question. The same day he removed the fixed Due date of F1b-1: correctness goes first (decision 102, to be recorded).
+
+### Choices
+
+- **m1 Dispersion of trials (C5, C7; changes P4 a).** V is the larger of (i) the variance (ddof 1) of the daily Sharpes of one series per cluster, the equal-weight mean of the members' daily returns, using the clusters of P5, and (ii) 1/T with T = the unadjusted number of common days. With fewer than two clusters V = 1/T, flagged. Reason: P5 counts clusters, P4 counted every variant, so near-copies lowered the bar. **Tested** in chat (Python, synthetic normal returns, 50 independent trials): 500 added clones moved s0 from 0.062-0.072 to 0.022-0.025 under the old rule and from 0.069 to 0.068-0.072 under m1 (3 seeds, average linkage and silhouette, Galwey maximum); with 200 clones the best pure-noise trial passed DSR >= 0.95 in 12.75 % of 400 repetitions under the old rule and in 0 % under m1 (cluster membership given, not estimated). The floor also makes "V = 0" and "V undefined" impossible.
+- **m2 Status `not_proven` (F1; changes P7 a).** L3 splits. All of L0, L1, L2 and L4 clean and DSR < 0.95: if PSR against 0 is >= 0.95 the status is `not_proven`, otherwise `rejected_statistical`. `not_proven` never goes to the holdout, changes no bar and stays in the registry and in raw N. It says that the economics look good but the evidence does not clear the bar. Whether such a result may enter a forward-only test is a later decision. Reason, **tested** by two independent calculations: with effective N = 600, a true +0.20 R per trade and 300 trades, DSR >= 0.95 is reached in about 1 % of cases. Every L3 result reports the detection power at the observed trade count.
+- **m3 Several symbols (D6; completes P1 a, P8 a).** Every symbol has its own procedure and its own status; a candidate goes on only for the symbol on which it passed. The report shows the other core symbols and the cross-checks (XRP, DOGE) beside it, without a gate. In a null campaign a pass on any core symbol makes the whole campaign one false pass.
+
+### Kill layers
+
+- **m4 L0 and L1 (C8, C9, C10, C11).** L0 is for wrong inputs or wrong code: checksum, identity, lookahead, an accounting identity that does not add up, a result that cannot be reproduced. A market price that does not exist is L1: `unresolved_mark` (no 23:59 close on a day that ends with an open position) or `unresolved_funding` (no proxy minute at a settlement with an open position). A day without a position needs no mark and is 0. Economic gates are computed on the trades without an unresolved item and may still reject. **Tested**: in the research entries of `manifest-f1-1m.json` BTC, ETH, SOL, XRP and DOGE miss 0 daily closes and 0 proxy minutes on the 8-hour grid.
+- **m5 Drawdown (A2, A4).** A marked drawdown above 18 R is proven at any trade count, because more data cannot shrink it. The other L2, L3 and L4 reasons still need 80 stitched trades.
+- **m6 Contaminated result (A10).** Under L0 the other codes are recorded as `contaminated`, never as proven. The invalid key stays in raw N; the corrected rule has a new code hash and is a new trial.
+- **m7 Reruns (D8).** An exact rerun with a different result is L0 `not_reproducible`; both outputs are kept and neither replaces the other.
+- **m8 Insufficient history (D7; spec D2).** Without all 12 test windows there is no stitched result: status `inconclusive`, reason `insufficient_history`, no gate is computed, the metrics are information only.
+- **m9 Denominator (C3).** With biased moments of one series the PSR denominator term cannot be negative (proved independently by Claude and the agent). Zero within 1e-12 is L1; below -1e-12 is L0, a code error.
+
+### Windows, slices, selection
+
+- **m10 Counted windows (B1, B3).** A window counts for consistency only with at least 5 trades; a window without a selected variant does not count, its days enter the series as 0. Consistency needs at least 6 counted windows, otherwise L1 `too_few_counted_windows`. "Counted" in P3 means that such windows are reported by number.
+- **m11 Training minimum (B9).** 30 trades in a 12-month training window, for the variant and for each neighbour (80 stitched trades in 36 months are about 27 a year). The expanding sensitivity uses the same rate per year.
+- **m12 No neighbours (B10).** A variant without any existing neighbour may qualify; the report carries the flag `no_plateau_evidence`.
+- **m13 Profit factor (B11).** Gross loss 0 with gross profit > 0 passes the PF gate; no profit and no loss fails it. A training Sharpe that is not finite does not qualify.
+- **m14 Nothing selected (B4, B5).** No selection in all 12 windows: `inconclusive`, reason `nothing_qualifies`. A pass whose last selection (final 12 research months) finds nothing keeps the status pass with `no_candidate`; nothing goes to the holdout.
+- **m15 Slice label (F3).** A trade belongs to the slice that was valid at its signal bar.
+
+### Trials and time
+
+- **m16 Procedure key (D5).** The procedure has its own typed key {type procedure, family, grid hash, selector version, calendar, symbol, timeframe, instrument}. The final status belongs to the procedure. Fixed variants get metrics and reason codes, never a pass. Raw N counts the evaluated variants plus the procedure; V and the correlations use the variants only, one series per key from its latest accounting and engine version.
+- **m17 Registry snapshot (D3, D4).** A verdict uses the registry frozen after the last variant of its own campaign and stores the snapshot hash. A verdict never changes afterwards. Before a holdout look the DSR is recomputed on the registry of that day and must still be >= 0.95.
+- **m18 Retests (D1, D2).** F1 has no retest: the research window is fixed and later data are sealed. New research data need a new window by decision; the retest is then judged on the whole new window and adds 1 to raw N.
+- **m19 Trials without trades, small N (C4, C6).** A variant that never trades counts 1:1 in raw and effective N and is left out of V and the correlations (38 of the 400 registry rows have 0 trades, tested). With raw N >= 2 the effective N is at least 2; s0 = 0 only for raw N = 1.
+- **m20 Serial dependence (C1, F2; corrects P4 a).** The adjustment stays as cheap insurance, but the reason in P4 is wrong: daily marked returns of multi-day positions on a random walk are not autocorrelated (two simulations, mean r1 between -0.003 and +0.003). It costs about 2 to 3 % of T on average. r1 = sum of lagged products of the demeaned series divided by its sum of squares, over all days. The guard T < 30 uses the adjusted T.
+
+### Null campaigns
+
+- **m21 (E2, E3, F3).** Every null and planted-edge report shows the full distribution of final statuses. A missed power target means that the F1b-4 acceptance "a planted edge is found" fails: stop, Tomas decides, and a changed design runs with new registered seeds. N1 entry times are drawn uniformly without replacement from the closed signal bars of the window, as many as the real family has trades, under the one-position rule.
+
+Left to the sub-phases as spec items: canonical JSON and hash boundaries of the trial key (F1b-3); cluster count range, silhouette conventions and ties, where a tie takes the larger count (F1b-2). The silhouette count alone found only 15 to 21 of 50 independent trials (tested, 3 seeds), so the eigenvalue maximum of P5 (a) is needed, not optional.
